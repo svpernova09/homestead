@@ -19,7 +19,7 @@ class Homestead
     config.vm.define settings['name'] ||= 'homestead'
     config.vm.box = settings['box'] ||= 'Svpernova09/homestead'
     unless settings.has_key?('SpeakFriendAndEnter')
-      config.vm.box_version = settings['version'] ||= '>= 16.0.0, < 17.0.0'
+      config.vm.box_version = settings['version'] ||= '>= 17.0.0, < 18.0.0'
     end
     config.vm.hostname = settings['hostname'] ||= 'homestead'
 
@@ -210,8 +210,11 @@ class Homestead
             folder['type'] ||= 'virtiofs'
           end
 
+          # Parallels shared folders mount through prl_fsd (FUSE). libfuse3, which
+          # the Ubuntu 26.04 base box ships, removed the old 'nonempty' option
+          # (non-empty mountpoints are always allowed) and rejects it outright.
           if ENV['VAGRANT_DEFAULT_PROVIDER'] == 'parallels'
-            mount_opts = folder['mount_options'] ? folder['mount_options'] : ['nonempty']
+            mount_opts = folder['mount_options'] ? folder['mount_options'] : []
           end
 
           if folder['type'] == 'nfs'
@@ -274,7 +277,17 @@ class Homestead
         end
       end
 
-      config.vm.provision "apt_update", type: "shell", inline: "apt-get --allow-releaseinfo-change update"
+      # Third-party repos (Sury especially) are sometimes caught mid-publish, which
+      # makes apt-get update fail. Retry, then carry on with the lists already
+      # on the box instead of aborting the whole provision.
+      config.vm.provision "apt_update", type: "shell", inline: <<~SHELL
+        for attempt in 1 2 3; do
+          apt-get --allow-releaseinfo-change update && exit 0
+          echo "apt-get update failed (attempt $attempt of 3; a repository may be mid-sync)"
+          [ "$attempt" -lt 3 ] && sleep 20
+        done
+        echo "WARNING: apt-get update kept failing; continuing with the package lists already on the box"
+      SHELL
 
       # Ensure we have PHP versions used in sites in our features
       if settings.has_key?('sites')
@@ -420,7 +433,7 @@ class Homestead
               site['to'],                 # $2
               site['port'] ||= http_port, # $3
               site['ssl'] ||= https_port, # $4
-              site['php'] ||= '8.5',      # $5
+              site['php'] ||= '8.6',      # $5
               params ||= '',              # $6
               site['xhgui'] ||= '',       # $7
               site['exec'] ||= 'false',   # $8
@@ -586,13 +599,18 @@ class Homestead
         end
 
         config.vm.provision 'shell' do |s|
+          s.inline = "echo \"\nenv[$1] = '$2'\" >> /etc/php/8.6/fpm/pool.d/www.conf"
+          s.args = [var['key'], var['value']]
+        end
+
+        config.vm.provision 'shell' do |s|
           s.inline = "echo \"\n# Set Homestead Environment Variable\nexport $1=$2\" >> /home/vagrant/.profile"
           s.args = [var['key'], var['value']]
         end
       end
 
       config.vm.provision 'shell' do |s|
-        s.inline = 'service php5.6-fpm restart;service php7.0-fpm restart;service php7.1-fpm restart; service php7.2-fpm restart; service php7.3-fpm restart; service php7.4-fpm restart; service php8.0-fpm restart; service php8.1-fpm restart; service php8.2-fpm restart; service php8.3-fpm restart; service php8.4-fpm restart; service php8.5-fpm restart;'
+        s.inline = 'service php5.6-fpm restart;service php7.0-fpm restart;service php7.1-fpm restart; service php7.2-fpm restart; service php7.3-fpm restart; service php7.4-fpm restart; service php8.0-fpm restart; service php8.1-fpm restart; service php8.2-fpm restart; service php8.3-fpm restart; service php8.4-fpm restart; service php8.5-fpm restart; service php8.6-fpm restart;'
       end
     end
 
@@ -687,7 +705,7 @@ class Homestead
     # Update Composer On Every Provision
     config.vm.provision 'shell' do |s|
       s.name = 'Update Composer'
-      s.inline = 'sudo chown -R vagrant:vagrant /usr/local/bin && sudo -u vagrant /usr/bin/php8.5 /usr/local/bin/composer self-update --no-progress && sudo chown -R vagrant:vagrant /home/vagrant/.config/'
+      s.inline = 'sudo chown -R vagrant:vagrant /usr/local/bin && sudo -u vagrant /usr/bin/php8.6 /usr/local/bin/composer self-update --no-progress && sudo chown -R vagrant:vagrant /home/vagrant/.config/'
       s.privileged = false
     end
 

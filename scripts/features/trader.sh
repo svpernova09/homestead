@@ -17,72 +17,34 @@ then
 fi
 
 touch /home/$WSL_USER_NAME/.homestead-features/trader
+chown -Rf $WSL_USER_NAME:$WSL_USER_GROUP /home/$WSL_USER_NAME/.homestead-features
 
-# Update PECL Channel
-sudo pecl channel-update pecl.php.net
+# Trader has no PIE package (https://packagist.org/extensions) and Sury does not
+# package it, so build it with pecl, once per installed PHP (7.4+), against
+# that version's own php-config. A .so only loads in the PHP ABI it was built for.
+apt-get install -y php-pear autoconf automake libtool m4 pkg-config
+pecl channel-update pecl.php.net
 
-# Install Trader Extension
-sudo pecl install trader
+for config in /usr/bin/php-config[0-9]*; do
+    version="${config#/usr/bin/php-config}"
+    case "$version" in 5.*|7.[0-3]) continue ;; esac
+    [ -d "/etc/php/$version/mods-available" ] || continue
 
-sudo cp /usr/lib/php/20210902/trader.so /usr/lib/php/20131226/trader.so
-sudo cp /usr/lib/php/20210902/trader.so /usr/lib/php/20151012/trader.so
-sudo cp /usr/lib/php/20210902/trader.so /usr/lib/php/20160303/trader.so
-sudo cp /usr/lib/php/20210902/trader.so /usr/lib/php/20170718/trader.so
-sudo cp /usr/lib/php/20210902/trader.so /usr/lib/php/20180731/trader.so
-sudo cp /usr/lib/php/20210902/trader.so /usr/lib/php/20200930/trader.so
+    # pecl refuses to rebuild an extension that is already loaded, so on a
+    # re-provision reuse the existing build.
+    if [ -f "$("$config" --extension-dir)/trader.so" ] \
+        || { printf '\n' | pecl -d "php_suffix=$version" install -f trader \
+             && { pecl uninstall -r trader >/dev/null 2>&1 || true; }; }; then
+        printf '; priority=20\nextension=trader.so\n' > "/etc/php/$version/mods-available/trader.ini"
+        phpenmod -v "$version" -s ALL trader
+        # Features run after FPM has started, so reload it to pick trader up.
+        if systemctl is-active --quiet "php$version-fpm"; then
+            systemctl restart "php$version-fpm"
+        fi
+        echo "INFO: php$version trader installed"
+    else
+        echo "WARNING: trader did not build for php$version; skipping"
+    fi
+done
 
-sudo touch /etc/php/8.1/mods-available/trader.ini
-sudo bash -c 'echo "extension=trader.so" >> /etc/php/8.1/mods-available/trader.ini'
-sudo ln -s /etc/php/8.1/mods-available/trader.ini /etc/php/8.1/fpm/conf.d/20-trader.ini
-sudo ln -s /etc/php/8.1/mods-available/trader.ini /etc/php/8.1/cgi/conf.d/20-trader.ini
-sudo ln -s /etc/php/8.1/mods-available/trader.ini /etc/php/8.1/cli/conf.d/20-trader.ini
-sudo ln -s /etc/php/8.1/mods-available/trader.ini /etc/php/8.1/phpdbg/conf.d/20-trader.ini
-
-sudo touch /etc/php/8.0/mods-available/trader.ini
-sudo bash -c 'echo "extension=trader.so" >> /etc/php/8.0/mods-available/trader.ini'
-sudo ln -s /etc/php/8.0/mods-available/trader.ini /etc/php/8.0/fpm/conf.d/20-trader.ini
-sudo ln -s /etc/php/8.0/mods-available/trader.ini /etc/php/8.0/cgi/conf.d/20-trader.ini
-sudo ln -s /etc/php/8.0/mods-available/trader.ini /etc/php/8.0/cli/conf.d/20-trader.ini
-sudo ln -s /etc/php/8.0/mods-available/trader.ini /etc/php/8.0/phpdbg/conf.d/20-trader.ini
-
-sudo touch /etc/php/7.4/mods-available/trader.ini
-sudo bash -c 'echo "extension=trader.so" >> /etc/php/7.4/mods-available/trader.ini'
-sudo ln -s /etc/php/7.4/mods-available/trader.ini /etc/php/7.4/fpm/conf.d/20-trader.ini
-sudo ln -s /etc/php/7.4/mods-available/trader.ini /etc/php/7.4/cgi/conf.d/20-trader.ini
-sudo ln -s /etc/php/7.4/mods-available/trader.ini /etc/php/7.4/cli/conf.d/20-trader.ini
-sudo ln -s /etc/php/7.4/mods-available/trader.ini /etc/php/7.4/phpdbg/conf.d/20-trader.ini
-
-sudo touch /etc/php/7.3/mods-available/trader.ini
-sudo bash -c 'echo "extension=trader.so" >> /etc/php/7.3/mods-available/trader.ini'
-sudo ln -s /etc/php/7.3/mods-available/trader.ini /etc/php/7.3/fpm/conf.d/20-trader.ini
-sudo ln -s /etc/php/7.3/mods-available/trader.ini /etc/php/7.3/cgi/conf.d/20-trader.ini
-sudo ln -s /etc/php/7.3/mods-available/trader.ini /etc/php/7.3/cli/conf.d/20-trader.ini
-sudo ln -s /etc/php/7.3/mods-available/trader.ini /etc/php/7.3/phpdbg/conf.d/20-trader.ini
-
-sudo touch /etc/php/7.2/mods-available/trader.ini
-sudo bash -c 'echo "extension=trader.so" >> /etc/php/7.2/mods-available/trader.ini'
-sudo ln -s /etc/php/7.2/mods-available/trader.ini /etc/php/7.2/fpm/conf.d/20-trader.ini
-sudo ln -s /etc/php/7.2/mods-available/trader.ini /etc/php/7.2/cgi/conf.d/20-trader.ini
-sudo ln -s /etc/php/7.2/mods-available/trader.ini /etc/php/7.2/cli/conf.d/20-trader.ini
-sudo ln -s /etc/php/7.2/mods-available/trader.ini /etc/php/7.2/phpdbg/conf.d/20-trader.ini
-
-sudo touch /etc/php/7.1/mods-available/trader.ini
-sudo bash -c 'echo "extension=trader.so" >> /etc/php/7.1/mods-available/trader.ini'
-sudo ln -s /etc/php/7.1/mods-available/trader.ini /etc/php/7.1/fpm/conf.d/20-trader.ini
-sudo ln -s /etc/php/7.1/mods-available/trader.ini /etc/php/7.1/cgi/conf.d/20-trader.ini
-sudo ln -s /etc/php/7.1/mods-available/trader.ini /etc/php/7.1/cli/conf.d/20-trader.ini
-sudo ln -s /etc/php/7.1/mods-available/trader.ini /etc/php/7.1/phpdbg/conf.d/20-trader.ini
-
-sudo touch /etc/php/7.0/mods-available/trader.ini
-sudo bash -c 'echo "extension=trader.so" >> /etc/php/7.0/mods-available/trader.ini'
-sudo ln -s /etc/php/7.0/mods-available/trader.ini /etc/php/7.0/fpm/conf.d/20-trader.ini
-sudo ln -s /etc/php/7.0/mods-available/trader.ini /etc/php/7.0/cgi/conf.d/20-trader.ini
-sudo ln -s /etc/php/7.0/mods-available/trader.ini /etc/php/7.0/cli/conf.d/20-trader.ini
-sudo ln -s /etc/php/7.0/mods-available/trader.ini /etc/php/7.0/phpdbg/conf.d/20-trader.ini
-
-sudo touch /etc/php/5.6/mods-available/trader.ini
-sudo bash -c 'echo "extension=trader.so" >> /etc/php/5.6/mods-available/trader.ini'
-sudo ln -s /etc/php/5.6/mods-available/trader.ini /etc/php/5.6/fpm/conf.d/20-trader.ini
-sudo ln -s /etc/php/5.6/mods-available/trader.ini /etc/php/5.6/cgi/conf.d/20-trader.ini
-sudo ln -s /etc/php/5.6/mods-available/trader.ini /etc/php/5.6/cli/conf.d/20-trader.ini
-sudo ln -s /etc/php/5.6/mods-available/trader.ini /etc/php/5.6/phpdbg/conf.d/20-trader.ini
+rm -rf /tmp/pear
