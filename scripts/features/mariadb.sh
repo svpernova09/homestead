@@ -36,14 +36,17 @@ rm -rf /etc/mysql
 set -- "$1"
 IFS="."
 
-# Add Maria PPA
+# Add the MariaDB repository. Skip the MaxScale and Tools repos: Homestead
+# doesn't use them, and when they lack a suite for this Ubuntu release (as
+# MaxScale does for 26.04) every later apt-get update fails.
+curl -LsS -o /tmp/mariadb_repo_setup https://downloads.mariadb.com/MariaDB/mariadb_repo_setup
 if [ -z "${version}" ]; then
-    curl -LsS https://downloads.mariadb.com/MariaDB/mariadb_repo_setup | sudo bash
+    bash /tmp/mariadb_repo_setup --skip-maxscale --skip-tools
 else
-    curl -LsS -O https://downloads.mariadb.com/MariaDB/mariadb_repo_setup | sudo bash
-    sudo bash mariadb_repo_setup --mariadb-server-version="$version"
+    bash /tmp/mariadb_repo_setup --skip-maxscale --skip-tools --mariadb-server-version="$version"
     echo "MariaDB specific target version : $version"
 fi
+rm -f /tmp/mariadb_repo_setup
 
 debconf-set-selections <<< "mariadb-server mysql-server/data-dir select ''"
 debconf-set-selections <<< "mariadb-server mysql-server/root_password password secret"
@@ -59,7 +62,9 @@ sed -i "s/bind-address            = 127.0.0.1/bind-address            = 0.0.0.0/
 cat > /etc/mysql/mariadb.conf.d/50-server.cnf << EOF
 [mysqld]
 bind-address = 0.0.0.0
-ignore-db-dir = lost+found
+ignore_db_dirs = lost+found
+# Match the MySQL setup in the base box, which runs in UTC.
+default-time-zone = '+00:00'
 #general_log
 #general_log_file=/var/log/mysql/mariadb.log
 EOF
